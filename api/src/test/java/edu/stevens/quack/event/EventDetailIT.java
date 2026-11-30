@@ -52,6 +52,7 @@ class EventDetailIT extends PostgresIntegrationTest {
     @BeforeEach
     @AfterEach
     void clean() {
+        jdbc.update("delete from event_view");
         jdbc.update("delete from event_attendance");
         jdbc.update("delete from events");
         users.deleteAll();
@@ -266,6 +267,50 @@ class EventDetailIT extends PostgresIntegrationTest {
         assertThat(body).contains("Open Quack");
         assertThat(body).contains("isn't installed on this device.");
         assertThat(body).doesNotContain(token);
+    }
+
+    @Test
+    void logsOneViewPerViewerPerDay() {
+        Event event = save(user("ada"));
+        String grace = sessionFor(user("grace"));
+
+        fetch(event, grace);
+        fetch(event, grace);
+
+        assertThat(viewCount(event)).isEqualTo(1);
+    }
+
+    @Test
+    void logsAnotherViewOnALaterDay() {
+        User grace = user("grace");
+        Event event = save(user("ada"));
+        jdbc.update("insert into event_view (event_id, viewer_id, viewed_at) values (?, ?, now() - interval '2 days')",
+                event.getId(), grace.getId());
+
+        fetch(event, sessionFor(grace));
+
+        assertThat(viewCount(event)).isEqualTo(2);
+    }
+
+    @Test
+    void doesNotLogTheHostsOwnViews() {
+        User ada = user("ada");
+        Event event = save(ada);
+
+        fetch(event, sessionFor(ada));
+
+        assertThat(viewCount(event)).isZero();
+    }
+
+    private void fetch(Event event, String session) {
+        client.get().uri("/api/v1/events/{id}", event.getId())
+                .header(HttpHeaders.COOKIE, "JSESSIONID=" + session)
+                .exchange()
+                .expectStatus().isOk();
+    }
+
+    private int viewCount(Event event) {
+        return jdbc.queryForObject("select count(*) from event_view where event_id = ?", Integer.class, event.getId());
     }
 
     private void expectNotFound(String uri, String session) {

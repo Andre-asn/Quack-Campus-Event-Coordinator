@@ -81,6 +81,7 @@ class MapEventsIT extends PostgresIntegrationTest {
     @BeforeEach
     @AfterEach
     void clean() {
+        jdbc.update("delete from event_view");
         jdbc.update("delete from event_attendance");
         jdbc.update("delete from events");
         users.deleteAll();

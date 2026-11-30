@@ -45,6 +45,7 @@ public class EventService {
     private final AttendanceRepository attendance;
     private final MapEventQuery mapEvents;
     private final ReminderRepository reminders;
+    private final EventViewRepository views;
     private final CurrentUser currentUser;
     private final Clock clock;
     private final CampusProperties campus;
@@ -55,6 +56,7 @@ public class EventService {
             AttendanceRepository attendance,
             MapEventQuery mapEvents,
             ReminderRepository reminders,
+            EventViewRepository views,
             CurrentUser currentUser,
             Clock clock,
             CampusProperties campus) {
@@ -63,6 +65,7 @@ public class EventService {
         this.attendance = attendance;
         this.mapEvents = mapEvents;
         this.reminders = reminders;
+        this.views = views;
         this.currentUser = currentUser;
         this.clock = clock;
         this.campus = campus;
@@ -314,7 +317,8 @@ public class EventService {
 
     // Cancelled events are returned with their status, not hidden. A link-only event needs its share token,
     // even for the host; anything else, including a tampered or malformed token, is a 404.
-    @Transactional(readOnly = true)
+    // Not read-only: a non-host fetch logs a view.
+    @Transactional
     public EventDetail detail(String idText, String token) {
         User viewer = currentUser.require();
         UUID id = uuidOrNull(idText);
@@ -330,6 +334,9 @@ public class EventService {
         boolean hosting = viewer.getId().equals(event.getHostId());
         UUID shareToken = hosting ? event.getShareToken() : null;
         Instant now = clock.instant();
+        if (!hosting) {
+            views.record(event.getId(), viewer.getId(), now.truncatedTo(ChronoUnit.MICROS));
+        }
         boolean startingSoon = "active".equals(event.getStatus())
                 && event.getStartsAt().isAfter(now)
                 && !event.getStartsAt().isAfter(now.plus(1, ChronoUnit.HOURS));
