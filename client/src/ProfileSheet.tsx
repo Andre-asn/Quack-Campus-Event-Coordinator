@@ -13,6 +13,8 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { scheduleOnRN } from 'react-native-worklets';
 
 import { initials } from './HostAvatar';
+import type { MyEventsTab } from './myEvents';
+import MyEventsTabs from './MyEventsTabs';
 import type { CurrentUser } from './sessionStore';
 import { formatTurnout, loadHostStats, type HostStats } from './stats';
 // Reanimated's withTiming needs the worklet easing, not core Animated's easeOut.
@@ -26,6 +28,9 @@ type Props = {
   signOutMessage: string | null;
   onSignOut: () => void;
   onClose: () => void;
+  tab: MyEventsTab;
+  onTabChange: (tab: MyEventsTab) => void;
+  onOpenEvent: (id: string, token: string | null) => void;
 };
 
 type State =
@@ -33,9 +38,19 @@ type State =
   | { status: 'loaded'; stats: HostStats }
   | { status: 'failed'; message: string; retry: boolean };
 
-// Frame 10 "Profile" in the Quack! Figma redesign: header and stat tiles. The chart (#97), the event
-// tabs (#98) and the settings button (#100) come later.
-export default function ProfileSheet({ sessionId, user, signingOut, signOutMessage, onSignOut, onClose }: Props) {
+// Frame 10 "Profile" in the Quack! Figma redesign: header, stat tiles and the event tabs. The chart (#97)
+// and the settings button (#100) come later.
+export default function ProfileSheet({
+  sessionId,
+  user,
+  signingOut,
+  signOutMessage,
+  onSignOut,
+  onClose,
+  tab,
+  onTabChange,
+  onOpenEvent,
+}: Props) {
   const insets = useSafeAreaInsets();
   const { height: windowHeight } = useWindowDimensions();
   const reduced = useReducedMotion();
@@ -199,6 +214,8 @@ export default function ProfileSheet({ sessionId, user, signingOut, signOutMessa
             />
           </View>
         )}
+
+        <MyEventsTabs onOpenEvent={onOpenEvent} onTabChange={onTabChange} sessionId={sessionId} tab={tab} />
 
         {signOutMessage ? (
           <Text accessibilityLiveRegion="polite" accessibilityRole="alert" style={styles.signOutMessage}>

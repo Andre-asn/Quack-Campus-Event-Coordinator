@@ -16,6 +16,7 @@ import CreateEventSheet from './src/CreateEventSheet';
 import EventDetailSheet from './src/EventDetailSheet';
 import LoadingScreen from './src/LoadingScreen';
 import ProfileSheet from './src/ProfileSheet';
+import type { MyEventsTab } from './src/myEvents';
 import SignInScreen, { type SignInError } from './src/SignInScreen';
 import { restoreSession, signInWithGoogle, signOut } from './src/auth';
 import { syncReminders } from './src/reminders';
@@ -44,6 +45,7 @@ function QuackApp() {
   const [screen, setScreen] = useState<Screen>({ status: 'loading' });
   const [creating, setCreating] = useState(false);
   const [profileOpen, setProfileOpen] = useState(false);
+  const [profileTab, setProfileTab] = useState<MyEventsTab>('hosting');
   const [sheetInset, setSheetInset] = useState(0);
   const [pinned, setPinned] = useState<PinnedPlace | null>(null);
   const [mapRefresh, setMapRefresh] = useState(0);
@@ -132,6 +134,7 @@ function QuackApp() {
     const outcome = await signOut(screen.session.sessionId);
     if (outcome === 'signed-out') {
       setProfileOpen(false);
+      setProfileTab('hosting');
       setScreen({ status: 'signed-out', error: null, busy: false });
       return;
     }
@@ -257,9 +260,17 @@ function QuackApp() {
             setScreen((current) => (current.status === 'signed-in' ? { ...current, message: null } : current));
           }}
           onSignOut={() => void onSignOut()}
+          // The detail sheet takes over. Closing it reopens the profile on the same tab, refetched and
+          // scrolled to the top.
+          onOpenEvent={(id, token) => {
+            setOpenEventId(id);
+            setOpenToken(token);
+          }}
+          onTabChange={setProfileTab}
           sessionId={screen.session.sessionId}
           signOutMessage={screen.message}
           signingOut={screen.busy}
+          tab={profileTab}
           user={screen.session.user}
         />
       ) : creating ? (
