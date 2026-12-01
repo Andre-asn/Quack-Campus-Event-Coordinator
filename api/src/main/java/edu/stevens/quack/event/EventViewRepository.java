@@ -24,4 +24,10 @@ class EventViewRepository {
                 on conflict do nothing
                 """, eventId, viewerId, Timestamp.from(viewedAt));
     }
+
+    // Each row is already one viewer on one campus day, and the host's views are never written.
+    long countByEventId(UUID eventId) {
+        Long count = jdbc.queryForObject("select count(*) from event_view where event_id = ?", Long.class, eventId);
+        return count == null ? 0L : count;
+    }
 }

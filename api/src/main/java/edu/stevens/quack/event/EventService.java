@@ -366,7 +366,12 @@ public class EventService {
                 shareToken,
                 attendance.isAttending(event.getId(), viewer.getId()),
                 hosting,
-                startingSoon);
+                startingSoon,
+                hosting
+                        ? new EventDetail.HostCounts(
+                                views.countByEventId(event.getId()),
+                                attendance.countJoinsExcludingHost(event.getId(), event.getHostId()))
+                        : null);
     }
 
     private static boolean opens(Event event, String token) {
