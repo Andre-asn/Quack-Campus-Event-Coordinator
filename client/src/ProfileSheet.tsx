@@ -15,6 +15,7 @@ import { scheduleOnRN } from 'react-native-worklets';
 import { initials } from './HostAvatar';
 import type { MyEventsTab } from './myEvents';
 import MyEventsTabs from './MyEventsTabs';
+import TurnoutChart from './TurnoutChart';
 import type { CurrentUser } from './sessionStore';
 import { formatTurnout, loadHostStats, type HostStats } from './stats';
 // Reanimated's withTiming needs the worklet easing, not core Animated's easeOut.
@@ -38,8 +39,8 @@ type State =
   | { status: 'loaded'; stats: HostStats }
   | { status: 'failed'; message: string; retry: boolean };
 
-// Frame 10 "Profile" in the Quack! Figma redesign: header, stat tiles and the event tabs. The chart (#97)
-// and the settings button (#100) come later.
+// Frame 10 "Profile" in the Quack! Figma redesign: header, stat tiles, turnout chart and the event tabs.
+// The settings button (#100) comes later.
 export default function ProfileSheet({
   sessionId,
   user,
@@ -213,6 +214,10 @@ export default function ProfileSheet({
               value={state.status === 'loaded' ? formatTurnout(state.stats.averageTurnout) : null}
             />
           </View>
+        )}
+
+        {state.status === 'failed' ? null : (
+          <TurnoutChart series={state.status === 'loaded' ? state.stats.turnout : null} />
         )}
 
         <MyEventsTabs onOpenEvent={onOpenEvent} onTabChange={onTabChange} sessionId={sessionId} tab={tab} />
