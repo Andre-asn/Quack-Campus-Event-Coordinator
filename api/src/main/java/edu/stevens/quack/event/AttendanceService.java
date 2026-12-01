@@ -37,8 +37,8 @@ public class AttendanceService {
     }
 
     /**
-     * Records attendance once per student. Link-only events require their
-     * share token; inaccessible events use the same response as missing events.
+     * Records attendance once per student. Link-only events require their share token,
+     * except for a current attendee; inaccessible events use the same response as missing events.
      *
      * @param eventId event to join
      * @param token optional share token for link-only events
@@ -50,8 +50,7 @@ public class AttendanceService {
         Event event = events.findByIdForUpdate(eventId)
                 .orElseThrow(AttendanceService::notFound);
 
-        if ("link_only".equals(event.getVisibility())
-                && !matchesToken(event.getShareToken(), token)) {
+        if (!admits(event, token, user.getId())) {
             throw notFound();
         }
 
@@ -85,8 +84,7 @@ public class AttendanceService {
         Event event = events.findByIdForUpdate(eventId)
                 .orElseThrow(AttendanceService::notFound);
 
-        if ("link_only".equals(event.getVisibility())
-                && !matchesToken(event.getShareToken(), token)) {
+        if (!admits(event, token, user.getId())) {
             throw notFound();
         }
 
@@ -110,8 +108,7 @@ public class AttendanceService {
         User viewer = currentUser.require();
         Event event = events.findById(eventId).orElseThrow(AttendanceService::notFound);
 
-        if ("link_only".equals(event.getVisibility())
-                && !matchesToken(event.getShareToken(), token)) {
+        if (!admits(event, token, viewer.getId())) {
             throw notFound();
         }
 
@@ -134,6 +131,14 @@ public class AttendanceService {
                 first.attendeeCount(),
                 List.copyOf(names),
                 first.attendeeCount() - names.size());
+    }
+
+    // Same rule as EventService.admits: link-only needs the token, except for a current attendee who
+    // isn't the host. Hosts always need it.
+    private boolean admits(Event event, String token, UUID userId) {
+        return !"link_only".equals(event.getVisibility())
+                || matchesToken(event.getShareToken(), token)
+                || (!event.getHostId().equals(userId) && attendance.isAttending(event.getId(), userId));
     }
 
     private static boolean matchesToken(UUID expected, String supplied) {

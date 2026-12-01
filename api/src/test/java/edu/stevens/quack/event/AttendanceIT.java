@@ -271,12 +271,18 @@ class AttendanceIT extends PostgresIntegrationTest {
 
         UUID token = UUID.randomUUID();
         jdbc.update("update events set visibility = 'link_only', share_token = ? where id = ?", token, eventId);
+        // The student already joined, so they still reach it without the token; an outsider doesn't.
         client.get().uri("/api/v1/events/" + eventId)
                 .header(HttpHeaders.COOKIE, "JSESSIONID=" + studentSession)
                 .exchange()
+                .expectStatus().isOk();
+        String outsiderSession = sessionFor(user("outsider"));
+        client.get().uri("/api/v1/events/" + eventId)
+                .header(HttpHeaders.COOKIE, "JSESSIONID=" + outsiderSession)
+                .exchange()
                 .expectStatus().isNotFound();
         client.get().uri("/api/v1/events/" + eventId + "?token=" + token)
-                .header(HttpHeaders.COOKIE, "JSESSIONID=" + studentSession)
+                .header(HttpHeaders.COOKIE, "JSESSIONID=" + outsiderSession)
                 .exchange()
                 .expectStatus().isOk();
     }
