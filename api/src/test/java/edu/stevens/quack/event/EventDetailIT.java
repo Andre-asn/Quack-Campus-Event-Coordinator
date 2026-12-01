@@ -194,6 +194,34 @@ class EventDetailIT extends PostgresIntegrationTest {
     }
 
     @Test
+    void opensALinkOnlyEventForACurrentAttendeeWithoutATokenAndNeverReturnsIt() {
+        Event event = save(user("ada"));
+        UUID token = linkOnly(event);
+        User grace = user("grace");
+        jdbc.update("insert into event_attendance (event_id, user_id) values (?, ?)", event.getId(), grace.getId());
+
+        String body = client.get().uri("/api/v1/events/{id}", event.getId())
+                .header(HttpHeaders.COOKIE, "JSESSIONID=" + sessionFor(grace))
+                .exchange()
+                .expectStatus().isOk()
+                .expectBody(String.class)
+                .returnResult()
+                .getResponseBody();
+
+        assertThat(body).isNotNull().contains("\"joined\":true").doesNotContain(token.toString());
+    }
+
+    @Test
+    void hidesALinkOnlyEventFromItsHostWithoutATokenEvenIfTheyJoinedIt() {
+        User ada = user("ada");
+        Event event = save(ada);
+        linkOnly(event);
+        jdbc.update("insert into event_attendance (event_id, user_id) values (?, ?)", event.getId(), ada.getId());
+
+        expectNotFound("/api/v1/events/" + event.getId(), sessionFor(ada));
+    }
+
+    @Test
     void hidesALinkOnlyEventFromItsHostWithoutAToken() {
         User host = user("ada");
         Event event = save(host);
