@@ -107,7 +107,8 @@ class HostStatsIT extends PostgresIntegrationTest {
         User edsger = user("edsger");
 
         Event current = save(ada, startOf(thisMonth), "active");
-        join(current, grace, alan);
+        // Ada joining her own event doesn't count as turnout.
+        join(current, grace, alan, ada);
         save(ada, startOf(thisMonth.minusMonths(2)), "active");
         Event cancelled = save(ada, startOf(thisMonth), "cancelled");
         join(cancelled, grace);
