@@ -206,6 +206,22 @@ export default function EventDetailSheet({ sessionId, eventId, token, onClose, o
     };
   }, [sessionId, eventId, token, attempt]);
 
+  // Attendees aren't given the share token, so this is a link-only event opened from the profile lists.
+  function needsLinkToRejoin(event: EventDetail): boolean {
+    return event.visibility === 'link_only' && !(token ?? event.shareToken);
+  }
+
+  function attend(event: EventDetail) {
+    if (event.joined && needsLinkToRejoin(event)) {
+      Alert.alert('Leave this event?', 'It’s link only. You’ll need the link again to rejoin.', [
+        { text: 'Cancel', style: 'cancel' },
+        { text: 'Leave', style: 'destructive', onPress: () => void changeAttendance(event) },
+      ]);
+      return;
+    }
+    void changeAttendance(event);
+  }
+
   async function changeAttendance(event: EventDetail) {
     if (pending) {
       return;
@@ -255,6 +271,13 @@ export default function EventDetailSheet({ sessionId, eventId, token, onClose, o
       if (!cleared) {
         await cancelLocalReminder(eventId);
       }
+    }
+    // Opened from the profile without its link, a link-only event is out of reach once left, so close
+    // instead of showing a 404.
+    if (outcome.ok && !joining && needsLinkToRejoin(event)) {
+      onChanged?.();
+      close();
+      return;
     }
     if (refreshed?.ok) {
       setNeedsRefresh(false);
@@ -446,7 +469,7 @@ export default function EventDetailSheet({ sessionId, eventId, token, onClose, o
           actionError={actionError}
           event={state.event}
           now={now}
-          onAttendance={() => void changeAttendance(state.event)}
+          onAttendance={() => attend(state.event)}
           onCancelled={(event) => {
             const cancelledEvent: EventDetail = { ...event, status: 'cancelled' };
             attendanceRequest.current += 1;
@@ -504,6 +527,10 @@ export default function EventDetailSheet({ sessionId, eventId, token, onClose, o
       </Pressable>
     </Animated.View>
   );
+}
+
+function plural(count: number, noun: string): string {
+  return `${count} ${noun}${count === 1 ? '' : 's'}`;
 }
 
 function attendanceLabel(joined: boolean, pendingAction: 'join' | 'leave' | null): string {
@@ -828,6 +855,21 @@ function Details({
             <PeopleIcon height={22} width={22} />
             <Text style={styles.count}>{event.attendeeCount} going</Text>
           </View>
+
+          {/* Host only: the API leaves hostCounts out for everyone else. Tiles match the profile (Figma 10). */}
+          {event.hostCounts ? (
+            <View style={styles.hostCounts}>
+              <View accessible accessibilityLabel={plural(event.hostCounts.views, 'view')} style={styles.hostTile}>
+                <Text style={styles.hostValue}>{event.hostCounts.views}</Text>
+                <Text style={styles.hostLabel}>Views</Text>
+              </View>
+              {/* "Others": the going count above includes a host who joined their own event; this doesn't. */}
+              <View accessible accessibilityLabel={`${plural(event.hostCounts.joins, 'other')} joined`} style={styles.hostTile}>
+                <Text style={styles.hostValue}>{event.hostCounts.joins}</Text>
+                <Text style={styles.hostLabel}>Others joined</Text>
+              </View>
+            </View>
+          ) : null}
 
           {(event.status === 'active' && !ended) || event.joined ? (
             <Pressable
@@ -1333,6 +1375,31 @@ const styles = StyleSheet.create({
     color: colors.ink,
     fontFamily: fonts.displayBold,
     fontSize: 18,
+  },
+  hostCounts: {
+    flexDirection: 'row',
+    gap: 12,
+    marginTop: 16,
+  },
+  hostTile: {
+    alignItems: 'center',
+    backgroundColor: colors.sand,
+    borderRadius: 16,
+    flex: 1,
+    gap: 2,
+    height: 72,
+    justifyContent: 'center',
+  },
+  hostValue: {
+    color: colors.ink,
+    fontFamily: fonts.displayBold,
+    fontSize: 22,
+    lineHeight: 26,
+  },
+  hostLabel: {
+    color: colors.muted,
+    fontSize: 11,
+    lineHeight: 14,
   },
   join: {
     alignItems: 'center',

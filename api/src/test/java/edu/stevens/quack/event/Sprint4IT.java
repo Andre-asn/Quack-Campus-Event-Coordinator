@@ -45,6 +45,7 @@ class Sprint4IT extends PostgresIntegrationTest {
     void clean() {
         jdbc.update("delete from event_announcement");
         jdbc.update("delete from event_reminder");
+        jdbc.update("delete from event_view");
         jdbc.update("delete from event_attendance");
         jdbc.update("delete from events");
         jdbc.update("delete from users");

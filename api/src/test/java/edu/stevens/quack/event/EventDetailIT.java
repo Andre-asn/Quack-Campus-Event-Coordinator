@@ -2,7 +2,10 @@ package edu.stevens.quack.event;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import java.sql.Timestamp;
+import java.time.Clock;
 import java.time.Instant;
+import java.time.ZoneOffset;
 import java.time.temporal.ChronoUnit;
 import java.util.Map;
 import java.util.UUID;
@@ -13,6 +16,10 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.resttestclient.autoconfigure.AutoConfigureRestTestClient;
+import org.springframework.boot.test.context.TestConfiguration;
+import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Import;
+import org.springframework.context.annotation.Primary;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -26,9 +33,21 @@ import edu.stevens.quack.user.User;
 import edu.stevens.quack.user.UserRepository;
 
 @AutoConfigureRestTestClient
+@Import(EventDetailIT.FixedClockConfig.class)
 class EventDetailIT extends PostgresIntegrationTest {
 
-    private static final Instant STARTS_AT = Instant.now().plus(2, ChronoUnit.HOURS).truncatedTo(ChronoUnit.MICROS);
+    // Midday on campus, so repeat views in one test can't straddle midnight and count as two days.
+    private static final Instant TEST_NOW = Instant.parse("2026-11-15T17:00:00Z");
+    private static final Instant STARTS_AT = TEST_NOW.plus(2, ChronoUnit.HOURS);
+
+    @TestConfiguration
+    static class FixedClockConfig {
+        @Bean
+        @Primary
+        Clock testClock() {
+            return Clock.fixed(TEST_NOW, ZoneOffset.UTC);
+        }
+    }
     private static final Instant ENDS_AT = STARTS_AT.plus(2, ChronoUnit.HOURS);
 
     @Autowired
@@ -52,6 +71,7 @@ class EventDetailIT extends PostgresIntegrationTest {
     @BeforeEach
     @AfterEach
     void clean() {
+        jdbc.update("delete from event_view");
         jdbc.update("delete from event_attendance");
         jdbc.update("delete from events");
         users.deleteAll();
@@ -193,6 +213,34 @@ class EventDetailIT extends PostgresIntegrationTest {
     }
 
     @Test
+    void opensALinkOnlyEventForACurrentAttendeeWithoutATokenAndNeverReturnsIt() {
+        Event event = save(user("ada"));
+        UUID token = linkOnly(event);
+        User grace = user("grace");
+        jdbc.update("insert into event_attendance (event_id, user_id) values (?, ?)", event.getId(), grace.getId());
+
+        String body = client.get().uri("/api/v1/events/{id}", event.getId())
+                .header(HttpHeaders.COOKIE, "JSESSIONID=" + sessionFor(grace))
+                .exchange()
+                .expectStatus().isOk()
+                .expectBody(String.class)
+                .returnResult()
+                .getResponseBody();
+
+        assertThat(body).isNotNull().contains("\"joined\":true").doesNotContain(token.toString());
+    }
+
+    @Test
+    void hidesALinkOnlyEventFromItsHostWithoutATokenEvenIfTheyJoinedIt() {
+        User ada = user("ada");
+        Event event = save(ada);
+        linkOnly(event);
+        jdbc.update("insert into event_attendance (event_id, user_id) values (?, ?)", event.getId(), ada.getId());
+
+        expectNotFound("/api/v1/events/" + event.getId(), sessionFor(ada));
+    }
+
+    @Test
     void hidesALinkOnlyEventFromItsHostWithoutAToken() {
         User host = user("ada");
         Event event = save(host);
@@ -266,6 +314,90 @@ class EventDetailIT extends PostgresIntegrationTest {
         assertThat(body).contains("Open Quack");
         assertThat(body).contains("isn't installed on this device.");
         assertThat(body).doesNotContain(token);
+    }
+
+    @Test
+    void logsOneViewPerViewerPerDay() {
+        Event event = save(user("ada"));
+        String grace = sessionFor(user("grace"));
+
+        fetch(event, grace);
+        fetch(event, grace);
+
+        assertThat(viewCount(event)).isEqualTo(1);
+    }
+
+    @Test
+    void logsAnotherViewOnALaterDay() {
+        User grace = user("grace");
+        Event event = save(user("ada"));
+        jdbc.update("insert into event_view (event_id, viewer_id, viewed_at) values (?, ?, ?)",
+                event.getId(), grace.getId(), Timestamp.from(TEST_NOW.minus(2, ChronoUnit.DAYS)));
+
+        fetch(event, sessionFor(grace));
+
+        assertThat(viewCount(event)).isEqualTo(2);
+    }
+
+    @Test
+    void doesNotLogTheHostsOwnViews() {
+        User ada = user("ada");
+        Event event = save(ada);
+
+        fetch(event, sessionFor(ada));
+
+        assertThat(viewCount(event)).isZero();
+    }
+
+    @Test
+    void showsTheHostDedupedViewAndJoinCounts() {
+        User ada = user("ada");
+        User grace = user("grace");
+        Event event = save(ada);
+        String graceSession = sessionFor(grace);
+        String adaSession = sessionFor(ada);
+        fetch(event, graceSession);
+        fetch(event, graceSession);
+        fetch(event, sessionFor(user("alan")));
+        fetch(event, adaSession);
+        jdbc.update("insert into event_attendance (event_id, user_id) values (?, ?), (?, ?)",
+                event.getId(), grace.getId(), event.getId(), ada.getId());
+
+        client.get().uri("/api/v1/events/{id}", event.getId())
+                .header(HttpHeaders.COOKIE, "JSESSIONID=" + adaSession)
+                .exchange()
+                .expectStatus().isOk()
+                .expectBody()
+                // Grace twice and Alan once is two viewers today; the host's own views never count.
+                .jsonPath("$.hostCounts.views").isEqualTo(2)
+                // Ada joining her own event isn't counted.
+                .jsonPath("$.hostCounts.joins").isEqualTo(1);
+    }
+
+    @Test
+    void hidesTheCountsFromAttendees() {
+        User grace = user("grace");
+        Event event = save(user("ada"));
+        jdbc.update("insert into event_attendance (event_id, user_id) values (?, ?)", event.getId(), grace.getId());
+
+        client.get().uri("/api/v1/events/{id}", event.getId())
+                .header(HttpHeaders.COOKIE, "JSESSIONID=" + sessionFor(grace))
+                .exchange()
+                .expectStatus().isOk()
+                .expectBody()
+                .jsonPath("$.joined").isEqualTo(true)
+                .jsonPath("$.hostCounts").doesNotExist();
+    }
+
+    private void fetch(Event event, String session) {
+        client.get().uri("/api/v1/events/{id}", event.getId())
+                .header(HttpHeaders.COOKIE, "JSESSIONID=" + session)
+                .exchange()
+                .expectStatus().isOk();
+    }
+
+    private int viewCount(Event event) {
+        return jdbc.queryForObject("select count(*) from event_view where event_id = ?", Integer.class, event.getId());
     }
 
     private void expectNotFound(String uri, String session) {

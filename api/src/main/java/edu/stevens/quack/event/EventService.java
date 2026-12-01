@@ -45,6 +45,7 @@ public class EventService {
     private final AttendanceRepository attendance;
     private final MapEventQuery mapEvents;
     private final ReminderRepository reminders;
+    private final EventViewRepository views;
     private final CurrentUser currentUser;
     private final Clock clock;
     private final CampusProperties campus;
@@ -55,6 +56,7 @@ public class EventService {
             AttendanceRepository attendance,
             MapEventQuery mapEvents,
             ReminderRepository reminders,
+            EventViewRepository views,
             CurrentUser currentUser,
             Clock clock,
             CampusProperties campus) {
@@ -63,6 +65,7 @@ public class EventService {
         this.attendance = attendance;
         this.mapEvents = mapEvents;
         this.reminders = reminders;
+        this.views = views;
         this.currentUser = currentUser;
         this.clock = clock;
         this.campus = campus;
@@ -162,7 +165,8 @@ public class EventService {
         reminders.deleteForEvent(event.getId());
     }
 
-    // A link-only event stays hidden without its share token, including from its host.
+    // A link-only event stays hidden without its share token, including from its host. A current attendee
+    // already got in with the token, so they're admitted without it (and still never get it back).
     public Event visibleEvent(String idText, String token) {
         return requireVisible(idText, token, false);
     }
@@ -182,17 +186,24 @@ public class EventService {
     }
 
     private Event requireVisible(String idText, String token, boolean lock) {
-        currentUser.require();
+        User viewer = currentUser.require();
         UUID id = uuidOrNull(idText);
         if (id == null) {
             throw new EventNotFoundException();
         }
         Event event = (lock ? events.findByIdForUpdate(id) : events.findById(id))
                 .orElseThrow(EventNotFoundException::new);
-        if (LINK_ONLY.equals(event.getVisibility()) && !opens(event, token)) {
+        if (!admits(event, token, viewer)) {
             throw new EventNotFoundException();
         }
         return event;
+    }
+
+    // A host who joined their own event still needs the token, like any host.
+    private boolean admits(Event event, String token, User viewer) {
+        return !LINK_ONLY.equals(event.getVisibility())
+                || opens(event, token)
+                || (!event.getHostId().equals(viewer.getId()) && attendance.isAttending(event.getId(), viewer.getId()));
     }
 
     private Event requireHost(String idText, UUID hostId, boolean lock) {
@@ -313,8 +324,10 @@ public class EventService {
     }
 
     // Cancelled events are returned with their status, not hidden. A link-only event needs its share token,
-    // even for the host; anything else, including a tampered or malformed token, is a 404.
-    @Transactional(readOnly = true)
+    // even for the host, unless the viewer is a current attendee; anything else, including a tampered or
+    // malformed token, is a 404.
+    // Not read-only: a non-host fetch logs a view.
+    @Transactional
     public EventDetail detail(String idText, String token) {
         User viewer = currentUser.require();
         UUID id = uuidOrNull(idText);
@@ -322,7 +335,7 @@ public class EventService {
             throw new EventNotFoundException();
         }
         Event event = events.findById(id).orElseThrow(EventNotFoundException::new);
-        if ("link_only".equals(event.getVisibility()) && !opens(event, token)) {
+        if (!admits(event, token, viewer)) {
             throw new EventNotFoundException();
         }
         User host = users.findById(event.getHostId()).orElseThrow(EventNotFoundException::new);
@@ -330,6 +343,9 @@ public class EventService {
         boolean hosting = viewer.getId().equals(event.getHostId());
         UUID shareToken = hosting ? event.getShareToken() : null;
         Instant now = clock.instant();
+        if (!hosting) {
+            views.record(event.getId(), viewer.getId(), now.truncatedTo(ChronoUnit.MICROS));
+        }
         boolean startingSoon = "active".equals(event.getStatus())
                 && event.getStartsAt().isAfter(now)
                 && !event.getStartsAt().isAfter(now.plus(1, ChronoUnit.HOURS));
@@ -350,7 +366,12 @@ public class EventService {
                 shareToken,
                 attendance.isAttending(event.getId(), viewer.getId()),
                 hosting,
-                startingSoon);
+                startingSoon,
+                hosting
+                        ? new EventDetail.HostCounts(
+                                views.countByEventId(event.getId()),
+                                attendance.countJoinsExcludingHost(event.getId(), event.getHostId()))
+                        : null);
     }
 
     private static boolean opens(Event event, String token) {

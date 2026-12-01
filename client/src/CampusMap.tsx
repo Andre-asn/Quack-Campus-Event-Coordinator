@@ -240,7 +240,7 @@ export default function CampusMap({
     debounce.current = setTimeout(() => setBbox(next), delay);
   }
 
-  // The top bar stays over the fallback: it's the only way to reach Sign out.
+  // The top bar stays over the fallback: it's the only way to reach the profile and Sign out.
   if (!mapboxAccessToken || failed) {
     return (
       <>

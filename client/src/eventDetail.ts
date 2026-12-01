@@ -23,6 +23,8 @@ export type EventDetail = {
     avatarUrl: string | null;
   };
   attendeeCount: number;
+  // Host only. Views are one per viewer per day; neither count includes the host.
+  hostCounts?: { views: number; joins: number };
 };
 
 export type DetailResult =
