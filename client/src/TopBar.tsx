@@ -1,4 +1,4 @@
-import { Alert, Image, Pressable, StyleSheet, Text, View } from 'react-native';
+import { Image, Pressable, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import ShowListIcon from '../assets/map/show-list.svg';
@@ -14,10 +14,7 @@ export const TOP_BAR_STEPPER_GAP = 6;
 
 export type Account = {
   user: CurrentUser;
-  busy: boolean;
-  // Shown under the bar, e.g. a failed sign out.
-  message: string | null;
-  onSignOut: () => void;
+  onOpenProfile: () => void;
 };
 
 type Props = {
@@ -25,7 +22,7 @@ type Props = {
   // null until the first map query answers, so the bar never flashes "0 events".
   count: number | null;
   onOpenList: () => void;
-  // The map couldn't load. The bar still shows, since it is the only way to sign out; the list
+  // The map couldn't load. The bar still shows, since the profile (and sign out) is reached from it; the list
   // button is disabled because there is nothing to list.
   unavailable?: boolean;
   campusAnchorDay: string;
@@ -44,20 +41,13 @@ export default function TopBar({
   onSelectedDayChange,
 }: Props) {
   const insets = useSafeAreaInsets();
-  const { user, busy, message, onSignOut } = account;
+  const { user, onOpenProfile } = account;
   const { label: dayLabel, canGoBack, canGoForward } = dateStepperState(selectedDay, campusAnchorDay);
   const summary = unavailable
     ? 'Map unavailable'
     : count === null
       ? 'Finding events…'
       : eventCountLabel(count, dayLabel);
-
-  function confirmSignOut() {
-    Alert.alert(user.displayName, user.email, [
-      { text: 'Cancel', style: 'cancel' },
-      { text: 'Sign out', style: 'destructive', onPress: onSignOut },
-    ]);
-  }
 
   return (
     <View pointerEvents="box-none" style={[styles.host, { top: insets.top + TOP_BAR_GAP }]}>
@@ -77,15 +67,13 @@ export default function TopBar({
           <ShowListIcon height={24} width={24} />
         </Pressable>
         <Pressable
-          accessibilityHint="Shows your account and Sign out"
-          accessibilityLabel={busy ? 'Signing out' : `Account, ${user.email}`}
+          accessibilityHint="Opens your profile"
+          accessibilityLabel={`Profile, ${user.email}`}
           accessibilityRole="button"
-          accessibilityState={{ busy, disabled: busy }}
-          disabled={busy}
           // The avatar is 36pt; the slop makes the target 44pt.
           hitSlop={4}
-          onPress={confirmSignOut}
-          style={({ pressed }) => [pressed && styles.pressed, busy && styles.busy]}
+          onPress={onOpenProfile}
+          style={({ pressed }) => pressed && styles.pressed}
         >
           <UserAvatar user={user} />
         </Pressable>
@@ -113,11 +101,6 @@ export default function TopBar({
           <Text style={styles.dayArrow}>›</Text>
         </Pressable>
       </View>
-      {message ? (
-        <Text accessibilityLiveRegion="polite" accessibilityRole="alert" style={styles.message}>
-          {message}
-        </Text>
-      ) : null}
     </View>
   );
 }
@@ -232,14 +215,5 @@ const styles = StyleSheet.create({
   },
   busy: {
     opacity: 0.5,
-  },
-  message: {
-    backgroundColor: colors.white,
-    borderRadius: 8,
-    color: colors.red,
-    elevation: 3,
-    overflow: 'hidden',
-    paddingHorizontal: 12,
-    paddingVertical: 8,
   },
 });

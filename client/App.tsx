@@ -15,6 +15,7 @@ import CampusMap, { type PinnedPlace } from './src/CampusMap';
 import CreateEventSheet from './src/CreateEventSheet';
 import EventDetailSheet from './src/EventDetailSheet';
 import LoadingScreen from './src/LoadingScreen';
+import ProfileSheet from './src/ProfileSheet';
 import SignInScreen, { type SignInError } from './src/SignInScreen';
 import { restoreSession, signInWithGoogle, signOut } from './src/auth';
 import { syncReminders } from './src/reminders';
@@ -42,6 +43,7 @@ function QuackApp() {
   const insets = useSafeAreaInsets();
   const [screen, setScreen] = useState<Screen>({ status: 'loading' });
   const [creating, setCreating] = useState(false);
+  const [profileOpen, setProfileOpen] = useState(false);
   const [sheetInset, setSheetInset] = useState(0);
   const [pinned, setPinned] = useState<PinnedPlace | null>(null);
   const [mapRefresh, setMapRefresh] = useState(0);
@@ -129,6 +131,7 @@ function QuackApp() {
     setScreen({ ...screen, busy: true, message: null });
     const outcome = await signOut(screen.session.sessionId);
     if (outcome === 'signed-out') {
+      setProfileOpen(false);
       setScreen({ status: 'signed-out', error: null, busy: false });
       return;
     }
@@ -144,6 +147,8 @@ function QuackApp() {
       setPendingLink(event);
       setOpenEventId(event.id);
       setOpenToken(event.token);
+      // A shared link opens over everything, so the other sheets step aside.
+      setProfileOpen(false);
       closeCreate();
     }
     Linking.getInitialURL().then(take).catch(() => undefined);
@@ -180,6 +185,7 @@ function QuackApp() {
     if (screen.status === 'signed-in' && pendingLink) {
       setOpenEventId(pendingLink.id);
       setOpenToken(pendingLink.token);
+      setProfileOpen(false);
       closeCreate();
       setPendingLink(null);
     }
@@ -204,13 +210,13 @@ function QuackApp() {
     <View style={styles.home}>
       {/* accessibilityViewIsModal on the sheet is iOS-only, so TalkBack needs the map hidden explicitly. */}
       <View
-        importantForAccessibility={openEventId ? 'no-hide-descendants' : 'auto'}
+        importantForAccessibility={openEventId || profileOpen ? 'no-hide-descendants' : 'auto'}
         style={StyleSheet.absoluteFill}
       >
         <CampusMap
           bottomInset={sheetInset}
-          // While pinning a new event, taps on other events stay on the create sheet.
-          onOpenEvent={creating ? undefined : (id, token) => {
+          // While pinning a new event or viewing the profile, taps on events stay on that sheet.
+          onOpenEvent={creating || profileOpen ? undefined : (id, token) => {
             setOpenEventId(id);
             setOpenToken(token ?? null);
           }}
@@ -221,11 +227,13 @@ function QuackApp() {
           selectedDay={selectedDay}
           onSelectedDayChange={(day) => setSelectedDay(clampCampusDay(day, new Date()))}
           // The top bar hides while a sheet covers the map.
-          account={creating || openEventId !== null ? undefined : {
+          account={creating || profileOpen || openEventId !== null ? undefined : {
             user: screen.session.user,
-            busy: screen.busy,
-            message: screen.message,
-            onSignOut: () => void onSignOut(),
+            onOpenProfile: () => {
+              // A sign out that failed after the sheet closed shouldn't greet the next open.
+              setScreen((current) => (current.status === 'signed-in' ? { ...current, message: null } : current));
+              setProfileOpen(true);
+            },
           }}
         />
       </View>
@@ -241,6 +249,18 @@ function QuackApp() {
           onChanged={() => setMapRefresh((value) => value + 1)}
           token={openToken}
           sessionId={screen.session.sessionId}
+        />
+      ) : profileOpen ? (
+        <ProfileSheet
+          onClose={() => {
+            setProfileOpen(false);
+            setScreen((current) => (current.status === 'signed-in' ? { ...current, message: null } : current));
+          }}
+          onSignOut={() => void onSignOut()}
+          sessionId={screen.session.sessionId}
+          signOutMessage={screen.message}
+          signingOut={screen.busy}
+          user={screen.session.user}
         />
       ) : creating ? (
         <CreateEventSheet
