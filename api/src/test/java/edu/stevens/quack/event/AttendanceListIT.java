@@ -223,9 +223,29 @@ class AttendanceListIT extends PostgresIntegrationTest {
 
         for (String invalid : new String[] {"", "not-a-token", "1-1-1-1-1", UUID.randomUUID().toString()}) {
             listWithToken(eventId, hostSession, invalid).expectStatus().isNotFound();
-            listWithToken(eventId, attendeeSession, invalid).expectStatus().isNotFound();
+            // A current attendee already got in with the token, so a bad or missing one doesn't lock them out.
+            listWithToken(eventId, attendeeSession, invalid).expectStatus().isOk();
             listWithToken(eventId, outsiderSession, invalid).expectStatus().isNotFound();
         }
+    }
+
+    @Test
+    void anAttendeeReachesALinkOnlyEventWithoutTheTokenUntilTheyLeave() {
+        User host = user("host");
+        User attendee = user("attendee");
+        UUID eventId = save(host).getId();
+        UUID token = UUID.randomUUID();
+        jdbc.update("update events set visibility = 'link_only', share_token = ? where id = ?", token, eventId);
+        String attendeeSession = sessionFor(attendee);
+
+        list(eventId, attendeeSession).expectStatus().isNotFound();
+        joinWithToken(eventId, attendeeSession, token.toString()).expectStatus().isOk();
+
+        list(eventId, attendeeSession).expectStatus().isOk();
+        leave(eventId, attendeeSession).expectStatus().isNoContent();
+        // Once they've left, the event is hidden again without the token.
+        list(eventId, attendeeSession).expectStatus().isNotFound();
+        join(eventId, attendeeSession).expectStatus().isNotFound();
     }
 
     @Test

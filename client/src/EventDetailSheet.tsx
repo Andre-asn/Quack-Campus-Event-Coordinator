@@ -206,6 +206,22 @@ export default function EventDetailSheet({ sessionId, eventId, token, onClose, o
     };
   }, [sessionId, eventId, token, attempt]);
 
+  // Attendees aren't given the share token, so this is a link-only event opened from the profile lists.
+  function needsLinkToRejoin(event: EventDetail): boolean {
+    return event.visibility === 'link_only' && !(token ?? event.shareToken);
+  }
+
+  function attend(event: EventDetail) {
+    if (event.joined && needsLinkToRejoin(event)) {
+      Alert.alert('Leave this event?', 'It’s link only. You’ll need the link again to rejoin.', [
+        { text: 'Cancel', style: 'cancel' },
+        { text: 'Leave', style: 'destructive', onPress: () => void changeAttendance(event) },
+      ]);
+      return;
+    }
+    void changeAttendance(event);
+  }
+
   async function changeAttendance(event: EventDetail) {
     if (pending) {
       return;
@@ -255,6 +271,13 @@ export default function EventDetailSheet({ sessionId, eventId, token, onClose, o
       if (!cleared) {
         await cancelLocalReminder(eventId);
       }
+    }
+    // Opened from the profile without its link, a link-only event is out of reach once left, so close
+    // instead of showing a 404.
+    if (outcome.ok && !joining && needsLinkToRejoin(event)) {
+      onChanged?.();
+      close();
+      return;
     }
     if (refreshed?.ok) {
       setNeedsRefresh(false);
@@ -446,7 +469,7 @@ export default function EventDetailSheet({ sessionId, eventId, token, onClose, o
           actionError={actionError}
           event={state.event}
           now={now}
-          onAttendance={() => void changeAttendance(state.event)}
+          onAttendance={() => attend(state.event)}
           onCancelled={(event) => {
             const cancelledEvent: EventDetail = { ...event, status: 'cancelled' };
             attendanceRequest.current += 1;
