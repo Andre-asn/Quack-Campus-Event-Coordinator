@@ -49,6 +49,16 @@ public class AttendanceRepository {
         return count == null ? 0L : count;
     }
 
+    // Matches the host statistics: a host joining their own event isn't counted.
+    public long countJoinsExcludingHost(UUID eventId, UUID hostId) {
+        Long count = jdbc.queryForObject("""
+                select count(*)
+                from event_attendance
+                where event_id = ? and user_id <> ?
+                """, Long.class, eventId, hostId);
+        return count == null ? 0L : count;
+    }
+
     /**
      * Reads the names, total, and viewer membership from one database snapshot.
      * The synthetic row keeps zero-attendee events representable without a second query.
