@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { Alert, BackHandler, Pressable, ScrollView, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
+import { BackHandler, Pressable, ScrollView, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
 import { Gesture, GestureDetector } from 'react-native-gesture-handler';
 import Animated, {
   FadeIn,
@@ -14,7 +14,9 @@ import { scheduleOnRN } from 'react-native-worklets';
 
 import { initials } from './HostAvatar';
 import type { MyEventsTab } from './myEvents';
+import SettingsIcon from '../assets/profile/settings.svg';
 import MyEventsTabs from './MyEventsTabs';
+import SettingsSheet from './SettingsSheet';
 import TurnoutChart from './TurnoutChart';
 import type { CurrentUser } from './sessionStore';
 import { formatTurnout, loadHostStats, type HostStats } from './stats';
@@ -25,7 +27,7 @@ type Props = {
   sessionId: string;
   user: CurrentUser;
   signingOut: boolean;
-  // A failed sign out, shown above the button.
+  // A failed sign out, passed through to the settings sheet.
   signOutMessage: string | null;
   onSignOut: () => void;
   onClose: () => void;
@@ -39,8 +41,8 @@ type State =
   | { status: 'loaded'; stats: HostStats }
   | { status: 'failed'; message: string; retry: boolean };
 
-// Frame 10 "Profile" in the Quack! Figma redesign: header, stat tiles, turnout chart and the event tabs.
-// The settings button (#100) comes later.
+// Frame 10 "Profile" in the Quack! Figma redesign: header with the settings button, stat tiles, turnout
+// chart and the event tabs. Sign out lives in the settings sheet.
 export default function ProfileSheet({
   sessionId,
   user,
@@ -56,6 +58,7 @@ export default function ProfileSheet({
   const { height: windowHeight } = useWindowDimensions();
   const reduced = useReducedMotion();
   const [state, setState] = useState<State>({ status: 'loading' });
+  const [settingsOpen, setSettingsOpen] = useState(false);
   const [attempt, setAttempt] = useState(0);
 
   const offset = useSharedValue(reduced ? 0 : windowHeight);
@@ -133,14 +136,6 @@ export default function ProfileSheet({
     transform: [{ translateY: offset.get() }],
   }));
 
-  // Sign out moves into a settings sheet in #100; until then it stays one tap from the profile.
-  function confirmSignOut() {
-    Alert.alert('Sign out?', user.email, [
-      { text: 'Cancel', style: 'cancel' },
-      { text: 'Sign out', style: 'destructive', onPress: onSignOut },
-    ]);
-  }
-
   return (
     <Animated.View
       accessibilityViewIsModal
@@ -160,11 +155,22 @@ export default function ProfileSheet({
         </View>
       </GestureDetector>
 
-      {/* Scrolls when large text pushes Sign out past the height cap. */}
+      {/* Scrolls when the chart and event lists run past the height cap. */}
       <ScrollView bounces={false} contentContainerStyle={styles.content}>
         <View style={styles.header}>
-          <View accessible={false} style={styles.avatar}>
-            <Text style={styles.avatarText}>{initials(user.displayName)}</Text>
+          <View style={styles.identityRow}>
+            <View accessible={false} style={styles.avatar}>
+              <Text style={styles.avatarText}>{initials(user.displayName)}</Text>
+            </View>
+            <Pressable
+              accessibilityHint="Opens settings, where you can sign out"
+              accessibilityLabel="Settings"
+              accessibilityRole="button"
+              onPress={() => setSettingsOpen(true)}
+              style={({ pressed }) => [styles.settings, pressed && styles.pressed]}
+            >
+              <SettingsIcon height={24} width={24} />
+            </Pressable>
           </View>
           <View style={styles.identity}>
             <Text accessibilityRole="header" numberOfLines={2} style={styles.name}>
@@ -222,22 +228,16 @@ export default function ProfileSheet({
 
         <MyEventsTabs onOpenEvent={onOpenEvent} onTabChange={onTabChange} sessionId={sessionId} tab={tab} />
 
-        {signOutMessage ? (
-          <Text accessibilityLiveRegion="polite" accessibilityRole="alert" style={styles.signOutMessage}>
-            {signOutMessage}
-          </Text>
-        ) : null}
-        <Pressable
-          accessibilityLabel={signingOut ? 'Signing out' : 'Sign out'}
-          accessibilityRole="button"
-          accessibilityState={{ busy: signingOut, disabled: signingOut }}
-          disabled={signingOut}
-          onPress={confirmSignOut}
-          style={({ pressed }) => [styles.signOut, pressed && styles.pressed, signingOut && styles.busy]}
-        >
-          <Text style={styles.signOutText}>{signingOut ? 'Signing out…' : 'Sign out'}</Text>
-        </Pressable>
       </ScrollView>
+
+      <SettingsSheet
+        email={user.email}
+        message={signOutMessage}
+        onClose={() => setSettingsOpen(false)}
+        onSignOut={onSignOut}
+        signingOut={signingOut}
+        visible={settingsOpen}
+      />
     </Animated.View>
   );
 }
@@ -304,6 +304,19 @@ const styles = StyleSheet.create({
   },
   content: {
     gap: 18,
+  },
+  identityRow: {
+    alignItems: 'center',
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+  },
+  settings: {
+    alignItems: 'center',
+    backgroundColor: colors.sand,
+    borderRadius: 24,
+    height: 48,
+    justifyContent: 'center',
+    width: 48,
   },
   header: {
     gap: 12,
@@ -395,25 +408,8 @@ const styles = StyleSheet.create({
     fontSize: 16,
     fontWeight: '600',
   },
-  signOutMessage: {
-    color: colors.red,
-    fontSize: 14,
-  },
-  signOut: {
-    alignSelf: 'flex-start',
-    justifyContent: 'center',
-    minHeight: 48,
-  },
-  signOutText: {
-    color: colors.red,
-    fontSize: 16,
-    fontWeight: '600',
-  },
   pressed: {
     opacity: 0.85,
     transform: [{ scale: 0.97 }],
-  },
-  busy: {
-    opacity: 0.5,
   },
 });

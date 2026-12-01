@@ -69,11 +69,15 @@ export async function signInWithGoogle(): Promise<SignInResult> {
 }
 
 export async function signOut(sessionId: string): Promise<'signed-out' | 'failed'> {
+  // Settings is the only way out, so a stalled network must not leave the button stuck on "Signing out…".
+  const timeout = new AbortController();
+  const timer = setTimeout(() => timeout.abort(), 15_000);
   try {
     const response = await fetch(`${apiBaseUrl}/api/v1/auth/logout`, {
       credentials: 'omit',
       method: 'POST',
       headers: { Cookie: `${sessionCookieName}=${sessionId}` },
+      signal: timeout.signal,
     });
     if (response.status === 204 || response.status === 401) {
       await clearSession();
@@ -87,6 +91,8 @@ export async function signOut(sessionId: string): Promise<'signed-out' | 'failed
     return 'failed';
   } catch {
     return 'failed';
+  } finally {
+    clearTimeout(timer);
   }
 }
 
