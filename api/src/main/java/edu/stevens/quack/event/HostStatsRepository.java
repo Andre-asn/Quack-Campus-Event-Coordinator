@@ -11,11 +11,11 @@ import org.springframework.stereotype.Repository;
 @Repository
 class HostStatsRepository {
 
-    // Joins per event, zero for an event nobody joined.
+    // Joins per event, zero for an event nobody joined. A host joining their own event isn't turnout.
     private static final String JOINS = """
             from events e
             left join lateral (
-                select count(*) as joins from event_attendance a where a.event_id = e.id
+                select count(*) as joins from event_attendance a where a.event_id = e.id and a.user_id <> e.host_id
             ) j on true
             """;
 
