@@ -2,7 +2,7 @@
 
 A lightweight, location-first way for students to turn "I'm here" into "come join."
 
-Quack! is a campus-focused web application that helps students discover and organize informal, low-commitment meetups — without the overhead of joining a club or planning days in advance.
+Quack! is a campus-focused mobile application that helps students discover and organize informal, low-commitment meetups — without the overhead of joining a club or planning days in advance.
 
 ---
 
